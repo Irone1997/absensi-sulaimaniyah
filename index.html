@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Absensi Abi - Pondok Pesantren Sulaimaniyah</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Pustaka Ekspor Excel (.xlsx) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <!-- HEADER UTAMA -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <div class="brand-title">Sistem Absensi Abi</div>
+        <div class="brand-subtitle" id="headerPesantrenName">Pondok Pesantren Sulaimaniyah H. Anif Tuntungan</div>
+      </div>
+      <div id="topbarUserArea" class="topbar-actions hidden">
+        <span id="userRoleBadge" class="badge-gold">-</span>
+        <button id="btnLogout" class="btn-logout" type="button">Keluar</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 1. HALAMAN LOGIN -->
+  <main id="loginView" class="auth-container">
+    <section class="card">
+      <div class="login-emblem">PS</div>
+      <h1 class="card-title">Masuk ke Aplikasi Absensi</h1>
+      <p class="card-desc">Silakan login menggunakan email dan kata sandi akun pesantren Anda.</p>
+
+      <div id="loginAlert" class="alert alert-err hidden"></div>
+
+      <form id="loginForm">
+        <div class="form-group">
+          <label class="form-label" for="loginEmail">Alamat Email</label>
+          <input type="email" id="loginEmail" class="form-control" placeholder="contoh: abi@sulaimaniyah.id" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="loginPassword">Kata Sandi</label>
+          <input type="password" id="loginPassword" class="form-control" placeholder="Masukkan kata sandi" required />
+        </div>
+        <button id="btnLoginSubmit" type="submit" class="btn btn-primary">Masuk Sekarang</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- 2. WORKSPACE UTAMA (ABI & ADMIN) -->
+  <main id="mainAppView" class="workspace-wrapper hidden">
+    <!-- SIDEBAR KHUSUS ADMIN (DESKTOP) -->
+    <aside id="adminSidebar" class="admin-sidebar hidden">
+      <div class="sidebar-label">Menu Pribadi</div>
+      <button type="button" class="sidebar-btn active" data-panel="panelAbsensi">Absen Masuk</button>
+      <button type="button" class="sidebar-btn" data-panel="panelRiwayat">Riwayat Saya</button>
+
+      <div class="sidebar-label" style="margin-top: 10px;">Administrasi Pesantren</div>
+      <button type="button" class="sidebar-btn" data-panel="panelDashboard">Dashboard & Rekap</button>
+      <button type="button" class="sidebar-btn" data-panel="panelUsers">Kelola Akun Abi</button>
+      <button type="button" class="sidebar-btn" data-panel="panelSettings">Pengaturan Pesantren</button>
+    </aside>
+
+    <!-- AREA KONTEN DINAMIS -->
+    <div id="contentContainer" class="main-content-area abi-narrow">
+
+      <!-- PANEL 1: ABSENSI MASUK PRIBADI -->
+      <section id="panelAbsensi">
+        <div class="clock-card">
+          <div class="clock-greeting">Assalamu'alaikum, <strong id="userDisplayName">Abi</strong></div>
+          <div class="clock-time" id="serverClockDisplay">--:--:--</div>
+          <div class="clock-date" id="serverDateDisplay">Memuat waktu server WIB...</div>
+          <div class="clock-rule-badge" id="toleranceRuleBadge">Batas Toleransi: 08:15 WIB</div>
+        </div>
+
+        <div id="alreadyCheckedInCard" class="card hidden">
+          <div class="alert alert-ok" style="margin-bottom: 12px;">
+            <strong>Alhamdulillah, Absensi Hari Ini Sudah Tercatat!</strong>
+          </div>
+          <div id="todayReceiptDetails" style="font-size: 0.9rem; line-height: 1.8;"></div>
+          <div style="margin-top: 14px;">
+            <img id="todayReceiptPhoto" alt="Bukti Selfie" style="width: 100%; max-height: 260px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border);" />
+          </div>
+        </div>
+
+        <div id="attendanceProcessCard" class="card">
+          <h2 class="card-title">Langkah Absensi Kehadiran</h2>
+          <p class="card-desc">Ambil foto selfie kamera depan dan aktifkan GPS di area pesantren.</p>
+
+          <div id="attendanceAlert" class="alert alert-err hidden"></div>
+
+          <div class="form-group">
+            <label class="form-label">1. Foto Selfie Kamera Depan (Wajib)</label>
+            <div class="camera-box">
+              <video id="cameraVideo" autoplay playsinline muted class="hidden"></video>
+              <img id="photoPreview" alt="Preview Selfie" class="hidden" />
+              <canvas id="photoCanvas" class="hidden"></canvas>
+              <div id="cameraPlaceholder" class="camera-placeholder">
+                Kamera belum aktif. Tekan tombol "Nyalakan Kamera" di bawah.
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="btnStartCamera" type="button" class="btn btn-outline">Nyalakan Kamera</button>
+              <button id="btnCapturePhoto" type="button" class="btn btn-primary" disabled>Ambil Foto</button>
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-top: 18px;">
+            <label class="form-label">2. Verifikasi Lokasi GPS (Radius Maks. <span id="maxRadiusLabel">50</span>m)</label>
+            <div id="gpsStatusBox" class="status-pill warn">Status Lokasi: Belum diambil</div>
+            <div id="gpsDetailText" style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;"></div>
+            <button id="btnGetLocation" type="button" class="btn btn-outline">Ambil / Perbarui Lokasi GPS</button>
+          </div>
+
+          <div style="margin-top: 22px;">
+            <button id="btnAbsenMasuk" type="button" class="btn btn-absen-giant" disabled>
+              ABSEN MASUK SEKARANG
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 2: RIWAYAT PRIBADI -->
+      <section id="panelRiwayat" class="hidden">
+        <div class="card">
+          <h2 class="card-title">Riwayat Absensi Pribadi</h2>
+          <p class="card-desc">Catatan kehadiran pribadi Anda beserta bukti foto dan alasan keterlambatan.</p>
+          <div id="personalHistoryList">Memuat riwayat...</div>
+        </div>
+      </section>
+
+      <!-- PANEL 3: DASHBOARD & REKAP ADMIN -->
+      <section id="panelDashboard" class="hidden">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Total Abi Aktif</div>
+            <div class="stat-value" id="statTotalAbi">0</div>
+          </div>
+          <div class="stat-card success">
+            <div class="stat-label">Hadir Tepat Waktu</div>
+            <div class="stat-value" id="statTepatWaktu">0</div>
+          </div>
+          <div class="stat-card danger">
+            <div class="stat-label">Terlambat</div>
+            <div class="stat-value" id="statTerlambat">0</div>
+          </div>
+          <div class="stat-card muted">
+            <div class="stat-label">Belum Absen (Harian)</div>
+            <div class="stat-value" id="statBelumAbsen">0</div>
+          </div>
+          <div class="stat-card gold">
+            <div class="stat-label">Persentase Kehadiran</div>
+            <div class="stat-value" id="statPersentase">0%</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <div>
+              <h2 class="card-title">Data & Rekap Kehadiran Abi</h2>
+              <p class="card-desc" style="margin-bottom:0;">Filter rekap harian atau bulanan serta ekspor laporan Excel.</p>
+            </div>
+            <button id="btnExportExcel" type="button" class="btn btn-gold btn-sm">Ekspor Excel (.xlsx)</button>
+          </div>
+
+          <div class="filter-grid">
+            <div>
+              <label class="form-label">Mode Rekap</label>
+              <select id="filterMode" class="form-control">
+                <option value="harian">Rekap Harian (1 Tanggal)</option>
+                <option value="bulanan">Rekap Bulanan (1 Bulan)</option>
+              </select>
+            </div>
+            <div id="filterDateWrapper">
+              <label class="form-label">Pilih Tanggal</label>
+              <input type="date" id="filterDate" class="form-control" />
+            </div>
+            <div id="filterMonthWrapper" class="hidden">
+              <label class="form-label">Pilih Bulan</label>
+              <input type="month" id="filterMonth" class="form-control" />
+            </div>
+            <div>
+              <label class="form-label">Filter Status</label>
+              <select id="filterStatus" class="form-control">
+                <option value="ALL">Semua Status</option>
+                <option value="TEPAT_WAKTU">Hadir Tepat Waktu</option>
+                <option value="TERLAMBAT">Terlambat</option>
+                <option value="BELUM_ABSEN">Belum Absen (Harian)</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label">Cari Nama Abi</label>
+              <input type="text" id="filterSearchName" class="form-control" placeholder="Ketik nama Abi..." />
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tanggal</th>
+                  <th>Nama Abi</th>
+                  <th>Jam Masuk</th>
+                  <th>Status</th>
+                  <th>Jarak & GPS</th>
+                  <th>Alasan Terlambat</th>
+                  <th>Foto</th>
+                </tr>
+              </thead>
+              <tbody id="adminAttendanceTableBody">
+                <tr><td colspan="7" style="text-align:center;">Memuat data...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 4: KELOLA AKUN ABI & ADMIN -->
+      <section id="panelUsers" class="hidden">
+        <div class="card">
+          <h2 class="card-title">Tambah Akun Abi / Admin Baru</h2>
+          <p class="card-desc">Buat akun login baru untuk pengajar atau pengurus pesantren.</p>
+          <div id="createUserAlert" class="alert hidden"></div>
+
+          <form id="createUserForm" class="filter-grid" style="align-items: end;">
+            <div>
+              <label class="form-label">Nama Lengkap</label>
+              <input type="text" id="newUserName" class="form-control" placeholder="Contoh: Abi Muhammad" required />
+            </div>
+            <div>
+              <label class="form-label">Email Login</label>
+              <input type="email" id="newUserEmail" class="form-control" placeholder="abi@sulaimaniyah.id" required />
+            </div>
+            <div>
+              <label class="form-label">Kata Sandi (Min. 6 Karakter)</label>
+              <input type="password" id="newUserPassword" class="form-control" placeholder="Minimal 6 karakter" required minlength="6" />
+            </div>
+            <div>
+              <label class="form-label">Peran Akun</label>
+              <select id="newUserRole" class="form-control">
+                <option value="abi">ABI (Pengajar / Pengurus)</option>
+                <option value="admin">ADMIN (Administrator)</option>
+              </select>
+            </div>
+            <div>
+              <button id="btnCreateUser" type="submit" class="btn btn-primary">Buat Akun</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Daftar Seluruh Akun Pengguna</h2>
+          <div class="table-responsive" style="margin-top: 12px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nama Lengkap</th>
+                  <th>Email</th>
+                  <th>Peran</th>
+                  <th>Status</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="adminUsersTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 5: PENGATURAN PESANTREN -->
+      <section id="panelSettings" class="hidden">
+        <div class="card">
+          <h2 class="card-title">Pengaturan Utama Pesantren</h2>
+          <p class="card-desc">Atur identitas pesantren, koordinat titik pusat absensi, radius maksimal, dan batas toleransi waktu.</p>
+          <div id="settingsAlert" class="alert hidden"></div>
+
+          <form id="settingsForm">
+            <div class="form-group">
+              <label class="form-label">Nama Pesantren</label>
+              <input type="text" id="setPesantrenName" class="form-control" required />
+            </div>
+
+            <div class="btn-row">
+              <div class="form-group">
+                <label class="form-label">Latitude Pesantren</label>
+                <input type="number" step="any" id="setLatitude" class="form-control" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Longitude Pesantren</label>
+                <input type="number" step="any" id="setLongitude" class="form-control" required />
+              </div>
+            </div>
+
+            <button id="btnUseCurrentGpsSettings" type="button" class="btn btn-outline" style="margin-bottom: 14px;">
+              Ambil Koordinat Dari Lokasi Saya Sekarang
+            </button>
+
+            <div class="btn-row">
+              <div class="form-group">
+                <label class="form-label">Radius Maksimal Absensi (Meter)</label>
+                <input type="number" id="setRadius" class="form-control" min="5" max="1000" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Batas Toleransi Waktu (WIB)</label>
+                <input type="time" id="setToleranceTime" class="form-control" required />
+              </div>
+            </div>
+
+            <button id="btnSaveSettings" type="submit" class="btn btn-primary">Simpan Pengaturan</button>
+          </form>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- MODAL OTOMATIS: ANDA TERLAMBAT -->
+  <div id="lateModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-title">Anda Terlambat</div>
+      <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 12px;">
+        Waktu absensi Anda saat ini (<strong id="modalLateTime">--:-- WIB</strong>) telah melewati batas toleransi (<strong id="modalToleranceTime">08:15 WIB</strong>).
+      </p>
+      <div class="form-group">
+        <label class="form-label" for="lateReasonInput">Alasan Keterlambatan (Wajib Diisi)</label>
+        <textarea id="lateReasonInput" class="form-control" rows="3" placeholder="Tuliskan alasan keterlambatan Anda dengan jelas..."></textarea>
+      </div>
+      <div class="btn-row" style="margin-top: 14px;">
+        <button id="btnCancelLateModal" type="button" class="btn btn-outline">Batal</button>
+        <button id="btnConfirmLateSubmit" type="button" class="btn btn-primary" disabled>Konfirmasi & Kirim</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL LIHAT FOTO SELFIE (ADMIN & RIWAYAT) -->
+  <div id="photoViewerModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="border-top-color: var(--primary); text-align: center;">
+      <div class="card-title" id="photoViewerCaption" style="margin-bottom: 10px;">Bukti Foto Selfie</div>
+      <img id="photoViewerImg" alt="Foto Selfie" style="width: 100%; max-height: 360px; object-fit: cover; border-radius: 10px; margin-bottom: 14px;" />
+      <button id="btnClosePhotoViewer" type="button" class="btn btn-primary">Tutup Foto</button>
+    </div>
+  </div>
+
+  <!-- NAVIGASI BAWAH (MOBILE) -->
+  <nav id="bottomNav" class="bottom-nav hidden">
+    <button type="button" class="nav-item active" data-panel="panelAbsensi">Absen</button>
+    <button type="button" class="nav-item" data-panel="panelRiwayat">Riwayat</button>
+    <button type="button" class="nav-item admin-only-nav hidden" data-panel="panelDashboard">Rekap</button>
+    <button type="button" class="nav-item admin-only-nav hidden" data-panel="panelUsers">Akun</button>
+    <button type="button" class="nav-item admin-only-nav hidden" data-panel="panelSettings">Atur</button>
+  </nav>
+
+  <script src="js/config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
